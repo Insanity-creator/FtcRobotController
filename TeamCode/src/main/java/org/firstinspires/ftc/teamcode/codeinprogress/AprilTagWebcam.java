@@ -132,6 +132,7 @@ public class AprilTagWebcam {
     public void displayTelemetry(AprilTagClusterDetection cluster){
         if(cluster != null){
             telemetry.addLine(String.format("\n==== Tag Cluster (%s)", getCorrectedClusterName(cluster)));
+            telemetry.addLine(String.format("Scorable: %s", isClusterScorable(cluster) ? "YES (Upright)" : "NO (Tipped)"));
             telemetry.addLine(String.format("Percent tags found: %d", cluster.percentClusterFound));
             telemetry.addLine(String.format("XYZ %6.1f %6.1f %6.1f  (inch)", cluster.ftcPose.x, cluster.ftcPose.y, cluster.ftcPose.z));
             telemetry.addLine(String.format("PRY %6.1f %6.1f %6.1f  (deg)", cluster.ftcPose.pitch, cluster.ftcPose.roll, cluster.ftcPose.yaw));
