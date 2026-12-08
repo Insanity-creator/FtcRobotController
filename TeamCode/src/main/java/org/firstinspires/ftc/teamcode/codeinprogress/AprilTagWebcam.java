@@ -187,6 +187,7 @@ public class AprilTagWebcam {
      */
     public void resetTargetLock() {
         currentLockedCluster = null;
+        lockedSingleTagId = -1;
     }
 
     /**
@@ -243,21 +244,45 @@ public class AprilTagWebcam {
         return getNearestSingleTagInRange(30, 33);
     }
 
+    // Stores the locked single tag ID during fallback to prevent switching back and forth
+    private int lockedSingleTagId = -1;
+
     private AprilTagDetection getNearestSingleTagInRange(int minId, int maxId) {
-        AprilTagDetection nearestSingle = null;
+        AprilTagSingleDetection bestSingle = null;
+
+        // 1. If we already locked onto a specific single tag ID in this group, try to keep using it
+        if (lockedSingleTagId >= minId && lockedSingleTagId <= maxId) {
+            for (AprilTagDetection detection : detectedTags) {
+                if (detection instanceof AprilTagSingleDetection) {
+                    AprilTagSingleDetection single = (AprilTagSingleDetection) detection;
+                    if (single.id == lockedSingleTagId && single.ftcPose != null) {
+                        return single;
+                    }
+                }
+            }
+        }
+
+        // 2. Otherwise, find the nearest single tag in range and lock its ID
         for (AprilTagDetection detection : detectedTags) {
             if (detection instanceof AprilTagSingleDetection) {
                 AprilTagSingleDetection single = (AprilTagSingleDetection) detection;
                 if (single.id >= minId && single.id <= maxId) {
                     if (single.ftcPose != null) {
-                        if (nearestSingle == null || single.ftcPose.range < nearestSingle.ftcPose.range) {
-                            nearestSingle = single;
+                        if (bestSingle == null || single.ftcPose.range < bestSingle.ftcPose.range) {
+                            bestSingle = single;
                         }
                     }
                 }
             }
         }
-        return nearestSingle;
+
+        if (bestSingle != null) {
+            lockedSingleTagId = bestSingle.id;
+        } else {
+            lockedSingleTagId = -1;
+        }
+
+        return bestSingle;
     }
 
     /**
