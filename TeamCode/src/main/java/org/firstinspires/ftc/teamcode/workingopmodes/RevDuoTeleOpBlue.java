@@ -9,7 +9,7 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.teamcode.codeinprogress.AprilTagWebcam;
-import org.firstinspires.ftc.vision.apriltag.AprilTagClusterDetection;
+import org.firstinspires.ftc.vision.apriltag.AprilTagDetection;
 
 @TeleOp(name = "REVDuo TeleOp - BLUE", group = "TeleOp")
 public class RevDuoTeleOpBlue extends LinearOpMode {
@@ -24,7 +24,6 @@ public class RevDuoTeleOpBlue extends LinearOpMode {
     private VoltageSensor ControlHub_VoltageSensor;
     private DcMotor leftDrive;
 
-    int targetVelocity;
     private boolean isFiring = false; // Latch to keep the gate open and prevent servo jitter
 
     // Variables for PD control & smoothing to prevent overshooting/wiggling
@@ -32,12 +31,23 @@ public class RevDuoTeleOpBlue extends LinearOpMode {
     private double lastBearing = 0.0;
 
     /**
+     * Calculates dynamic flywheel velocity based on distance (range in cm) to prevent overshooting.
+     */
+    private double calculateFlywheelVelocity(double distanceCm) {
+        double minVelocity = 900.0; // Flywheel speed when right next to the basket
+        double velocityPerCm = 1.5;  // How much speed increases per cm of distance away
+
+        double calculatedVelocity = minVelocity + (distanceCm * velocityPerCm);
+        return Range.clip(calculatedVelocity, 900.0, 1400.0); // Safety limits
+    }
+
+    /**
      * Manual flywheel and shoot controls (bypasses camera when using Left Trigger)
      */
     private void flywheelControls() {
         if (gamepad1.left_trigger > 0.5) {
-            // Manual Shoot via Left Trigger (bypasses camera)
-            ((DcMotorEx) flywheel).setVelocity(targetVelocity);
+            // Manual Shoot via Left Trigger (uses default 1160)
+            ((DcMotorEx) flywheel).setVelocity(1160.0);
             flyGate.setPosition(0.8);
         } else if (gamepad1.dpad_up) {
             flyGate.setPosition(0.8);
@@ -120,10 +130,10 @@ public class RevDuoTeleOpBlue extends LinearOpMode {
 
     /**
      * Auto-aim + Drive Forward/Backward function:
-     * Uses a PD (Proportional-Derivative) controller to turn quickly and brake smoothly without overshooting or wiggling.
+     * Accepts either Cluster or Single Tag detection via AprilTagDetection base class.
      */
-    private void aimAndDrive(AprilTagClusterDetection targetCluster) {
-        if (targetCluster == null || targetCluster.ftcPose == null) {
+    private void aimAndDrive(AprilTagDetection targetDetection) {
+        if (targetDetection == null || targetDetection.ftcPose == null) {
             arcadeDrive();
             smoothedTurnPower = 0.0;
             lastBearing = 0.0;
@@ -135,7 +145,7 @@ public class RevDuoTeleOpBlue extends LinearOpMode {
         rightDrive.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
         // Negate bearing because the camera and shooter are mounted facing BACKWARD
-        double bearing = -targetCluster.ftcPose.bearing;
+        double bearing = -targetDetection.ftcPose.bearing;
 
         // Deadband: within 2.0 degrees, stop turning completely to freeze dead on target
         if (Math.abs(bearing) < 2.0) {
@@ -198,7 +208,6 @@ public class RevDuoTeleOpBlue extends LinearOpMode {
         rightDrive.setDirection(DcMotor.Direction.REVERSE);
         flywheel.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         flywheel.setDirection(DcMotor.Direction.REVERSE);
-        targetVelocity = 1160;
 
         aprilTagWebcam.init(hardwareMap, telemetry);
 
@@ -213,18 +222,23 @@ public class RevDuoTeleOpBlue extends LinearOpMode {
             while (opModeIsActive()) {
                 aprilTagWebcam.updateVision();
 
-                AprilTagClusterDetection targetCluster = aprilTagWebcam.getNearestScorableBlueCluster();
+                // Uses cluster detection with single-tag fallback if the support pipe blocks tags at sharp angles
+                AprilTagDetection targetCluster = aprilTagWebcam.getNearestScorableBlueScoringWithFallback();
 
-                // HOLD LEFT BUMPER: Vision Auto-Aim rotation + drive forward/backward + spin flywheel + auto-open gate!
+                // HOLD LEFT BUMPER: Vision Auto-Aim rotation + drive forward/backward + dynamic flywheel speed + auto-open gate!
                 if (gamepad1.left_bumper) {
                     aimAndDrive(targetCluster);
 
-                    // Spin flywheel to target velocity
-                    ((DcMotorEx) flywheel).setVelocity(targetVelocity);
+                    // Calculate dynamic flywheel velocity based on camera distance (range in cm)
+                    double distanceCm = (targetCluster != null && targetCluster.ftcPose != null) ? targetCluster.ftcPose.range : 150.0;
+                    double dynamicVelocity = calculateFlywheelVelocity(distanceCm);
+
+                    // Spin flywheel to dynamic velocity
+                    ((DcMotorEx) flywheel).setVelocity(dynamicVelocity);
 
                     // Auto open gate if flywheel is up to speed and target is aimed (bearing < 3 degrees)
                     boolean isAimed = (targetCluster != null && targetCluster.ftcPose != null && Math.abs(targetCluster.ftcPose.bearing) < 3.0);
-                    boolean isSpeedReady = (((DcMotorEx) flywheel).getVelocity() >= targetVelocity - 30);
+                    boolean isSpeedReady = (((DcMotorEx) flywheel).getVelocity() >= dynamicVelocity - 30);
 
                     // Once conditions are met, latch isFiring to true so the gate stays firmly open without jittering
                     if (isAimed && isSpeedReady) {
@@ -234,15 +248,24 @@ public class RevDuoTeleOpBlue extends LinearOpMode {
                     if (isFiring) {
                         flyGate.setPosition(0.8);
                         telemetry.addData("Shooting Status", "LOCKED, SPED UP & FIRING!");
+                        telemetry.addData("Target Velocity", "%.1f RPM", dynamicVelocity);
                     } else {
                         flyGate.setPosition(0.0);
                         telemetry.addData("Shooting Status", "Aiming & Spun Up (Waiting for alignment)...");
                     }
                 } else {
                     isFiring = false; // Reset latch when button is released
-                    // Normal driving & manual mechanism controls when left bumper is NOT held
-                    arcadeDrive();
-                    flywheelControls();
+
+                    // Manual shoot via Left Trigger (uses dynamic distance if target visible, or default 1160)
+                    if (gamepad1.left_trigger > 0.5) {
+                        double distanceCm = (targetCluster != null && targetCluster.ftcPose != null) ? targetCluster.ftcPose.range : 150.0;
+                        double dynamicVelocity = calculateFlywheelVelocity(distanceCm);
+                        ((DcMotorEx) flywheel).setVelocity(dynamicVelocity);
+                        flyGate.setPosition(0.8);
+                    } else {
+                        arcadeDrive();
+                        flywheelControls();
+                    }
                 }
 
                 kF = 19.2 * (12 / ControlHub_VoltageSensor.getVoltage());

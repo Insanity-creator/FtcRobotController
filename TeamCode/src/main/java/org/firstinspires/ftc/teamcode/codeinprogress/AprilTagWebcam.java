@@ -12,6 +12,7 @@ import org.firstinspires.ftc.vision.VisionPortal;
 import org.firstinspires.ftc.vision.apriltag.AprilTagClusterDetection;
 import org.firstinspires.ftc.vision.apriltag.AprilTagDetection;
 import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
+import org.firstinspires.ftc.vision.apriltag.AprilTagSingleDetection;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -127,16 +128,25 @@ public class AprilTagWebcam {
     }
 
     /**
-     * Prints detailed telemetry info about a specific cluster onto the Driver Station.
+     * Prints detailed telemetry info about a specific detection (Cluster or Single Tag Fallback) onto the Driver Station.
      */
-    public void displayTelemetry(AprilTagClusterDetection cluster){
-        if(cluster != null){
-            telemetry.addLine(String.format("\n==== Tag Cluster (%s)", getCorrectedClusterName(cluster)));
-            telemetry.addLine(String.format("Scorable: %s", isClusterScorable(cluster) ? "YES (Upright)" : "NO (Tipped)"));
-            telemetry.addLine(String.format("Percent tags found: %d", cluster.percentClusterFound));
-            telemetry.addLine(String.format("XYZ %6.1f %6.1f %6.1f  (inch)", cluster.ftcPose.x, cluster.ftcPose.y, cluster.ftcPose.z));
-            telemetry.addLine(String.format("PRY %6.1f %6.1f %6.1f  (deg)", cluster.ftcPose.pitch, cluster.ftcPose.roll, cluster.ftcPose.yaw));
-            telemetry.addLine(String.format("RBE %6.1f %6.1f %6.1f  (inch, deg, deg)", cluster.ftcPose.range, cluster.ftcPose.bearing, cluster.ftcPose.elevation));
+    public void displayTelemetry(AprilTagDetection detection){
+        if(detection != null){
+            if (detection instanceof AprilTagClusterDetection) {
+                AprilTagClusterDetection cluster = (AprilTagClusterDetection) detection;
+                telemetry.addLine(String.format("\n==== Tag Cluster (%s)", getCorrectedClusterName(cluster)));
+                telemetry.addLine(String.format("Scorable: %s", isClusterScorable(cluster) ? "YES (Upright)" : "NO (Tipped)"));
+                telemetry.addLine(String.format("Percent tags found: %d", cluster.percentClusterFound));
+            } else if (detection instanceof AprilTagSingleDetection) {
+                AprilTagSingleDetection single = (AprilTagSingleDetection) detection;
+                telemetry.addLine(String.format("\n==== Single Tag ID (%d) [Pipe Fallback]", single.id));
+            }
+
+            if (detection.ftcPose != null) {
+                telemetry.addLine(String.format("XYZ %6.1f %6.1f %6.1f  (inch)", detection.ftcPose.x, detection.ftcPose.y, detection.ftcPose.z));
+                telemetry.addLine(String.format("PRY %6.1f %6.1f %6.1f  (deg)", detection.ftcPose.pitch, detection.ftcPose.roll, detection.ftcPose.yaw));
+                telemetry.addLine(String.format("RBE %6.1f %6.1f %6.1f  (inch, deg, deg)", detection.ftcPose.range, detection.ftcPose.bearing, detection.ftcPose.elevation));
+            }
         }
     }
 
@@ -210,6 +220,44 @@ public class AprilTagWebcam {
 
     public AprilTagClusterDetection getNearestScorableRedAudience() {
         return getNearestScorableClusterByExactNameWithLock("RED AUDIENCE");
+    }
+
+    /**
+     * FALLBACK METHODS WITH SINGLE-TAG SUPPORT:
+     * If the support pipe blocks the view at a sharp angle and prevents cluster detection,
+     * these fall back to individual tags (Blue Scoring IDs: 42-45, Red Scoring IDs: 30-33).
+     */
+    public AprilTagDetection getNearestScorableBlueScoringWithFallback() {
+        AprilTagClusterDetection cluster = getNearestScorableBlueScoring();
+        if (cluster != null) {
+            return cluster;
+        }
+        return getNearestSingleTagInRange(42, 45);
+    }
+
+    public AprilTagDetection getNearestScorableRedScoringWithFallback() {
+        AprilTagClusterDetection cluster = getNearestScorableRedScoring();
+        if (cluster != null) {
+            return cluster;
+        }
+        return getNearestSingleTagInRange(30, 33);
+    }
+
+    private AprilTagDetection getNearestSingleTagInRange(int minId, int maxId) {
+        AprilTagDetection nearestSingle = null;
+        for (AprilTagDetection detection : detectedTags) {
+            if (detection instanceof AprilTagSingleDetection) {
+                AprilTagSingleDetection single = (AprilTagSingleDetection) detection;
+                if (single.id >= minId && single.id <= maxId) {
+                    if (single.ftcPose != null) {
+                        if (nearestSingle == null || single.ftcPose.range < nearestSingle.ftcPose.range) {
+                            nearestSingle = single;
+                        }
+                    }
+                }
+            }
+        }
+        return nearestSingle;
     }
 
     /**
