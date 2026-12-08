@@ -32,13 +32,13 @@ public class RevDuoTeleOpRed extends LinearOpMode {
     private double lastBearing = 0.0;
 
     /**
-     * Flywheel controls from RevDuoSolo
+     * Manual flywheel and shoot controls (bypasses camera when using Left Trigger)
      */
     private void flywheelControls() {
-        if (gamepad1.triangle) {
+        if (gamepad1.left_trigger > 0.5) {
+            // Manual Shoot via Left Trigger (bypasses camera)
             ((DcMotorEx) flywheel).setVelocity(targetVelocity);
-        } else if (gamepad1.square) {
-            flywheel.setPower(-1);
+            flyGate.setPosition(0.8);
         } else if (gamepad1.dpad_up) {
             flyGate.setPosition(0.8);
         } else if (gamepad1.dpad_down) {
@@ -50,7 +50,7 @@ public class RevDuoTeleOpRed extends LinearOpMode {
     }
 
     /**
-     * Intake controls from RevDuoSolo
+     * Intake controls
      */
     private void intakeControls() {
         if (gamepad1.right_bumper) {
@@ -63,18 +63,18 @@ public class RevDuoTeleOpRed extends LinearOpMode {
     }
 
     /**
-     * Pollen poker servo controls from RevDuoSolo
+     * Pollen poker servo controls (One-time press via Square for out, Cross for in)
      */
     private void pollenPoker() {
-        if (gamepad1.crossWasPressed()) {
-            pollenServo.setPosition(0.32);
-        } else if (gamepad1.circleWasPressed()) {
-            pollenServo.setPosition(1);
+        if (gamepad1.squareWasPressed()) {
+            pollenServo.setPosition(0.32); // Out
+        } else if (gamepad1.crossWasPressed()) {
+            pollenServo.setPosition(1);    // In
         }
     }
 
     /**
-     * Arcade drive controls from RevDuoSolo
+     * Arcade drive controls with Electric Brake mapped to Circle (B)
      */
     private void arcadeDrive() {
         float x;
@@ -92,7 +92,9 @@ public class RevDuoTeleOpRed extends LinearOpMode {
         } else {
             driveSpeed = 12.5;
         }
-        if (gamepad1.left_trigger_pressed) {
+
+        // Circle (B) button for Electric Brake
+        if (gamepad1.circle) {
             leftDrive.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
             rightDrive.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
             leftDrive.setPower(0);
@@ -213,7 +215,7 @@ public class RevDuoTeleOpRed extends LinearOpMode {
 
                 AprilTagClusterDetection targetCluster = aprilTagWebcam.getNearestScorableRedCluster();
 
-                // HOLD LEFT BUMPER: Auto-aim rotation + drive forward/backward + spin flywheel + auto-open gate!
+                // HOLD LEFT BUMPER: Vision Auto-Aim rotation + drive forward/backward + spin flywheel + auto-open gate!
                 if (gamepad1.left_bumper) {
                     aimAndDrive(targetCluster);
 
